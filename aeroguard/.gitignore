@@ -34,3 +34,5 @@ dist/
 # Vision service (Om's — do not touch)
 vision_service/**
 !vision_service/.gitkeep
+
+.mcp.json
