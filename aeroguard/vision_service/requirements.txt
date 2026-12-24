@@ -1,0 +1,14 @@
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+supabase>=2.4.2
+python-dotenv>=1.0.1
+pydantic>=2.7.1
+requests>=2.31.0
+numpy>=1.26.0
+opencv-python>=4.9.0
+torch>=2.2.0
+transformers>=4.40.0
+ultralytics>=8.2.0
+albumentations>=1.4.0
+tqdm>=4.66.0
+pillow>=10.0.0

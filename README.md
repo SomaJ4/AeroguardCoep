@@ -56,8 +56,13 @@ Sirvelllence/
     │       ├── api.ts                # Axios API client
     │       ├── components/           # TacticalLeafletMap, DroneMarker, Sidebar, TopBar
     │       └── pages/                # CommandOverview, TacticalMap, VideoUpload, IntelligenceHub, Login
-    └── vision_service/               # Placeholder (Om's standalone Vision Service repo)
-        └── README.md                 # Integration contract & Supabase incidents schema
+    └── vision_service/               # FastAPI + PyTorch + VideoMAE + YOLO AI Vision Service
+        ├── main.py                   # /analyze endpoint & Supabase incident insert
+        ├── analysis_service.py       # Parallel risk, classification, and crowd pipeline
+        ├── fusion_service.py         # Multi-branch decision fusion
+        ├── anomaly_engine/           # Autoencoder model & trained_model.pth
+        ├── requirements.txt          # Vision Service Python dependencies
+        └── .env.example              # Vision Service env template (copy to .env)
 ```
 
 ---
@@ -135,7 +140,16 @@ npm run dev
 
 ### 3. Vision Service (Port `8001`)
 
-Run the standalone vision service on port `8001` (or point `VISION_SERVICE_URL` in `aeroguard/backend/.env` to its URL/ngrok tunnel).
+```powershell
+cd aeroguard\vision_service
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env   # Fill in SUPABASE_URL and SUPABASE_SERVICE_KEY
+uvicorn main:app --host 0.0.0.0 --port 8001
+```
+
+*(Ensure `VISION_SERVICE_URL=http://localhost:8001` is set in `aeroguard/backend/.env`.)*
 
 ---
 

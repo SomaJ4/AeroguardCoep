@@ -45,9 +45,4 @@ Thumbs.db
 # Temporary / Scratch files
 *_tmp.json
 *.tmp
-
-# External Vision Service (hosted separately)
-aeroguard/vision_service/**
-!aeroguard/vision_service/
-!aeroguard/vision_service/.gitkeep
-!aeroguard/vision_service/README.md
+test_videos/
