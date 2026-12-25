@@ -174,3 +174,88 @@ Run from `aeroguard/dashboard`:
 # Type-check and build production bundle
 npm run build
 ```
+
+---
+
+## Quick Run Cheatsheet (Free Kaggle T4 GPU + Local App)
+
+### 1. Start Vision Service on Kaggle (Free `GPU T4 x2`)
+
+1. Open [kaggle.com](https://www.kaggle.com/) → **Create → New Notebook**.
+2. Right sidebar (**Session options**): set **Accelerator** to `GPU T4 x2` and **Internet** to `On`.
+3. Run these 3 cells:
+
+**Cell 1 — Clone & install:**
+```python
+!git clone thatrepo
+%cd vision_service_coep
+!pip install -q fastapi "uvicorn[standard]" supabase python-dotenv pydantic requests opencv-python-headless transformers ultralytics albumentations
+```
+
+**Cell 2 — Create `.env`:**
+```python
+%%writefile .env
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SERVICE_KEY=<paste SUPABASE_SERVICE_KEY from aeroguard/backend/.env>
+YOLO_CROWD_MODEL=yolo11n.pt
+REQUEST_TIMEOUT_SECONDS=120
+ALERT_THRESHOLD=0.08
+```
+
+**Cell 3 — Launch server + Cloudflare public URL:**
+```python
+import subprocess, time, re
+
+!wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared
+!chmod +x /usr/local/bin/cloudflared
+
+subprocess.Popen(
+    ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"],
+    stdout=open("/tmp/vision.log", "w"),
+    stderr=subprocess.STDOUT,
+)
+
+for _ in range(45):
+    time.sleep(2)
+    if "Uvicorn running" in open("/tmp/vision.log").read():
+        print("Vision Service is ready!")
+        break
+
+tunnel = subprocess.Popen(
+    ["cloudflared", "tunnel", "--url", "http://localhost:8001"],
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+)
+for line in tunnel.stdout:
+    m = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line)
+    if m:
+        print("COPY INTO backend/.env -> VISION_SERVICE_URL=" + m.group(0))
+        break
+```
+
+*(View timing logs anytime in a new cell with `!tail -n 30 /tmp/vision.log`.)*
+
+### 2. Paste URL into `aeroguard/backend/.env`
+
+```env
+VISION_SERVICE_URL=https://<your-kaggle-url>.trycloudflare.com
+VISION_SERVICE_TIMEOUT_SECONDS=120.0
+```
+
+### 3. Run Backend (Terminal 1 — Port `8000`)
+
+```powershell
+cd d:\Sirvelllence\aeroguard\backend
+.\venv\Scripts\Activate.ps1
+uvicorn main:app --reload --port 8000
+```
+
+### 4. Run Frontend Dashboard (Terminal 2 — Port `5173`)
+
+```powershell
+cd d:\Sirvelllence\aeroguard\dashboard
+npm run dev
+```
+
+Open **http://localhost:5173** in your browser. *(If you ever see HTTP `530`, your Kaggle tunnel dropped — re-run Cell 3, update `VISION_SERVICE_URL`, and restart the backend.)*
