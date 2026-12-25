@@ -64,7 +64,8 @@ export default function VideoUpload() {
         if (!slot) return
         if (item.status === 'success') {
           updateSlot(slot.idx, { status: 'success', result: item.result })
-          addLog(`FEED ${String(slot.idx + 1).padStart(2, '0')} — ${item.result?.incident_type?.toUpperCase()} | RISK: ${item.result?.risk_level?.toUpperCase()}`)
+          const meta = getRiskMeta(item.result?.risk_score, item.result?.risk_level)
+          addLog(`FEED ${String(slot.idx + 1).padStart(2, '0')} — ${item.result?.incident_type?.toUpperCase()} | RISK: ${meta.label}`)
         } else {
           updateSlot(slot.idx, { status: 'error', error: item.error })
           addLog(`FEED ${String(slot.idx + 1).padStart(2, '0')} — ANALYSIS FAILED`)
@@ -88,8 +89,19 @@ export default function VideoUpload() {
   const readyCount = slots.filter(s => s.file && s.cameraId).length
   const successCount = slots.filter(s => s.status === 'success').length
 
-  const riskColor = (level: string) =>
-    level === 'high' ? '#ff4444' : level === 'medium' ? '#ffb68c' : '#4caf50'
+  const getRiskMeta = (score?: number, level?: string) => {
+    const s = typeof score === 'number' ? score : null
+    if (s !== null) {
+      if (s > 0.8) return { label: 'CRITICAL', short: 'CRITICAL', color: '#ff4444' }
+      if (s > 0.6) return { label: 'HIGH RISK', short: 'HIGH', color: '#ff7043' }
+      if (s > 0.3) return { label: 'ELEVATED', short: 'MEDIUM', color: '#ffb68c' }
+      return { label: 'NOMINAL', short: 'LOW', color: '#4caf50' }
+    }
+    if (level === 'critical') return { label: 'CRITICAL', short: 'CRITICAL', color: '#ff4444' }
+    if (level === 'high') return { label: 'HIGH RISK', short: 'HIGH', color: '#ff7043' }
+    if (level === 'medium') return { label: 'ELEVATED', short: 'MEDIUM', color: '#ffb68c' }
+    return { label: 'NOMINAL', short: 'LOW', color: '#4caf50' }
+  }
 
   return (
     <div style={{ display: 'flex', height: '100%', background: '#0e0e0f' }}>
@@ -207,19 +219,22 @@ export default function VideoUpload() {
               <input ref={el => { fileRefs.current[idx] = el }} type="file" accept="video/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleFileSelect(idx, f) }} />
 
               {/* Result overlay */}
-              {slot.status === 'success' && slot.result && (
+              {slot.status === 'success' && slot.result && (() => {
+                const meta = getRiskMeta(slot.result.risk_score, slot.result.risk_level)
+                return (
                 <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'linear-gradient(transparent, rgba(0,0,0,0.92))', padding: '20px 10px 8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
                     <div>
-                      <div style={{ fontFamily: 'JetBrains Mono', fontSize: 10, color: riskColor(slot.result.risk_level), fontWeight: 700, textTransform: 'uppercase' }}>{slot.result.incident_type}</div>
+                      <div style={{ fontFamily: 'JetBrains Mono', fontSize: 10, color: meta.color, fontWeight: 700, textTransform: 'uppercase' }}>{slot.result.incident_type}</div>
                       <div style={{ fontFamily: 'JetBrains Mono', fontSize: 8, color: 'rgba(220,193,180,0.5)', marginTop: 2 }}>Score: {slot.result.risk_score?.toFixed(3)}</div>
                     </div>
-                    <div style={{ background: `${riskColor(slot.result.risk_level)}22`, border: `1px solid ${riskColor(slot.result.risk_level)}55`, padding: '3px 8px' }}>
-                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: riskColor(slot.result.risk_level), fontWeight: 700 }}>{slot.result.risk_level?.toUpperCase()}</span>
+                    <div style={{ background: `${meta.color}22`, border: `1px solid ${meta.color}55`, padding: '3px 8px' }}>
+                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: meta.color, fontWeight: 700 }}>{meta.label}</span>
                     </div>
                   </div>
                 </div>
-              )}
+                )
+              })()}
 
               {slot.status === 'uploading' && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.5)' }}>
@@ -266,15 +281,16 @@ export default function VideoUpload() {
               </div>
             )
             const r = latest.result
-            const color = riskColor(r.risk_level)
+            const meta = getRiskMeta(r.risk_score, r.risk_level)
+            const color = meta.color
             return (
               <div style={{ background: '#1c1b1c', padding: 16, borderLeft: `2px solid ${color}` }}>
                 <div style={{ fontSize: 9, fontFamily: 'JetBrains Mono', color: 'rgba(220,193,180,0.5)', textTransform: 'uppercase', marginBottom: 6 }}>Threat Level</div>
-                <div style={{ fontSize: 22, fontFamily: 'Space Grotesk', color, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 10 }}>{r.risk_level === 'high' ? 'CRITICAL' : r.risk_level === 'medium' ? 'ELEVATED' : 'NOMINAL'}</div>
+                <div style={{ fontSize: 22, fontFamily: 'Space Grotesk', color, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 10 }}>{meta.label}</div>
                 <div style={{ height: 4, background: '#353436', marginBottom: 8 }}>
-                  <div style={{ height: '100%', background: color, width: `${Math.round(r.risk_score * 100)}%`, transition: 'width 0.5s' }} />
+                  <div style={{ height: '100%', background: color, width: `${Math.min(100, Math.round(r.risk_score * 100))}%`, transition: 'width 0.5s' }} />
                 </div>
-                <div style={{ fontSize: 9, fontFamily: 'JetBrains Mono', color: 'rgba(220,193,180,0.5)' }}>{Math.round(r.risk_score * 100)}% confidence</div>
+                <div style={{ fontSize: 9, fontFamily: 'JetBrains Mono', color: 'rgba(220,193,180,0.5)' }}>{Math.round(r.risk_score * 100)}% risk score</div>
               </div>
             )
           })()}
@@ -286,12 +302,13 @@ export default function VideoUpload() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {slots.filter(s => s.status === 'success' && s.result).map((s, i) => {
               const r = s.result
-              const color = riskColor(r.risk_level)
+              const meta = getRiskMeta(r.risk_score, r.risk_level)
+              const color = meta.color
               return (
-                <div key={i} style={{ background: '#1c1b1c', padding: '10px 12px', borderLeft: `2px solid ${color}55` }}>
+                <div key={i} style={{ background: '#1c1b1c', padding: '10px 12px', borderLeft: `2px solid ${color}88` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                     <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color: '#ffb68c', textTransform: 'uppercase' }}>{r.incident_type}</span>
-                    <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color, fontWeight: 700 }}>{r.risk_level?.toUpperCase()}</span>
+                    <span style={{ fontFamily: 'JetBrains Mono', fontSize: 9, color, fontWeight: 700 }}>{meta.label}</span>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
                     <div>

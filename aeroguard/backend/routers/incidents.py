@@ -51,21 +51,40 @@ async def update_incident_status(incident_id: str, body: StatusUpdate):
     if body.status == "resolved":
         log_resp = (
             supabase.table("dispatch_logs")
-            .select("drone_id")
+            .select("id, drone_id, arrived_at")
             .eq("incident_id", incident_id)
+            .order("dispatched_at", desc=True)
+            .limit(1)
             .execute()
         )
         if log_resp.data:
-            # Take the most recent log
-            drone_id = log_resp.data[-1]["drone_id"]
-            drone_resp = supabase.table("drones").select("home_lat, home_lng, speed_kmh").eq("id", drone_id).single().execute()
+            active_log = log_resp.data[0]
+            drone_id = active_log["drone_id"]
+
+            # 1. Cancel any active forward simulation immediately
+            from services.rerouting import get_cancel_flag, reset_cancel_flag
+            get_cancel_flag(drone_id).set()
+
+            # 2. Mark dispatch log as completed so trace disappears & rerouting skips it
+            if active_log.get("arrived_at") is None:
+                supabase.table("dispatch_logs").update({"arrived_at": "now()"}).eq("id", active_log["id"]).execute()
+
+            # 3. Free the drone immediately (status -> available) and fly it back home
+            drone_resp = supabase.table("drones").select("lat, lng, home_lat, home_lng, speed_kmh").eq("id", drone_id).single().execute()
             drone = drone_resp.data or {}
+            home_lat = drone.get("home_lat", drone.get("lat", 0))
+            home_lng = drone.get("home_lng", drone.get("lng", 0))
+            supabase.table("drones").update({"status": "available"}).eq("id", drone_id).execute()
+
+            # Register a fresh flag for the return simulation
+            return_cancel_flag = reset_cancel_flag(drone_id)
             from services.simulation import simulate_drone_return
             import asyncio
             asyncio.create_task(simulate_drone_return(
                 drone_id,
-                drone.get("home_lat", 0),
-                drone.get("home_lng", 0),
+                home_lat,
+                home_lng,
                 drone.get("speed_kmh", 60.0),
+                cancel_flag=return_cancel_flag,
             ))
     return incident

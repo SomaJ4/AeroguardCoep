@@ -74,5 +74,23 @@ export const dispatchDrone = (incident_id: string, drone_id?: string) =>
   api.post<DispatchLog>('/drones/dispatch', { incident_id, drone_id }).then(r => r.data)
 export const updateIncidentStatus = (id: string, status: string) =>
   api.patch(`/incidents/${id}/status`, { status }).then(r => r.data)
+export interface DronePayload {
+  name: string
+  lat: number
+  lng: number
+  home_lat?: number
+  home_lng?: number
+  battery_pct?: number
+  status?: 'available' | 'en_route' | 'on_scene' | 'charging'
+  speed_kmh?: number
+  stream_url?: string | null
+}
+
+export const createDrone = (body: DronePayload) =>
+  api.post<Drone>('/drones', body).then(r => r.data)
+export const updateDrone = (id: string, body: Partial<DronePayload>) =>
+  api.patch<Drone>(`/drones/${id}`, body).then(r => r.data)
+export const deleteDrone = (id: string) =>
+  api.delete(`/drones/${id}`)
 export const updateDroneStatus = (id: string, status: string) =>
   api.patch(`/drones/${id}/status`, { status }).then(r => r.data)

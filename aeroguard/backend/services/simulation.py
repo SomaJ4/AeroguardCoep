@@ -87,9 +87,21 @@ async def simulate_drone_to_incident(
                     logger.info("Drone %s reset to available — stopping simulation", drone_id)
                     return
 
-                # Bail out if rerouting cancelled this simulation
+                # Bail out if rerouting or incident resolution cancelled this simulation
                 if cancel_flag and cancel_flag.is_set():
-                    logger.info("Drone %s simulation cancelled by rerouting engine", drone_id)
+                    logger.info("Drone %s simulation cancelled", drone_id)
+                    return
+
+                # Extra guard: stop if incident was resolved
+                inc_resp = (
+                    supabase.table("incidents")
+                    .select("status")
+                    .eq("id", incident_id)
+                    .single()
+                    .execute()
+                )
+                if inc_resp.data and inc_resp.data.get("status") == "resolved":
+                    logger.info("Incident %s resolved — stopping drone %s simulation", incident_id, drone_id)
                     return
 
                 lat, lng = drone["lat"], drone["lng"]
@@ -123,10 +135,12 @@ async def simulate_drone_return(
     home_lat: float,
     home_lng: float,
     speed_kmh: float = 60.0,
+    cancel_flag: asyncio.Event | None = None,
 ) -> None:
     """
     Background task: moves drone back to home position every 2 seconds.
-    Sets status to 'available' when within 0.05 km of home.
+    Stops immediately if the drone is re-dispatched (status == 'en_route')
+    or cancel_flag is set.
     """
     from db.supabase import supabase
 
@@ -135,6 +149,10 @@ async def simulate_drone_return(
     while True:
         try:
             await asyncio.sleep(2)
+
+            if cancel_flag and cancel_flag.is_set():
+                logger.info("Drone %s return simulation cancelled", drone_id)
+                return
 
             drone_resp = (
                 supabase.table("drones")
@@ -145,19 +163,23 @@ async def simulate_drone_return(
             )
             drone = drone_resp.data
 
-            # Bail out if drone was manually reset
-            if drone["status"] == "available":
-                logger.info("Drone %s already available — stopping return simulation", drone_id)
+            # Stop returning if drone got dispatched to a new incident
+            if drone["status"] in ("en_route", "on_scene"):
+                logger.info("Drone %s re-dispatched (%s) — stopping return simulation", drone_id, drone["status"])
                 return
 
             lat, lng = drone["lat"], drone["lng"]
+            dist_before = haversine((lat, lng), (home_lat, home_lng), unit=Unit.KILOMETERS)
+            if dist_before <= 0.05:
+                supabase.table("drones").update({"lat": home_lat, "lng": home_lng, "status": "available"}).eq("id", drone_id).execute()
+                return
 
             lat, lng = move_toward(lat, lng, home_lat, home_lng, step_km)
             supabase.table("drones").update({"lat": lat, "lng": lng}).eq("id", drone_id).execute()
 
             dist = haversine((lat, lng), (home_lat, home_lng), unit=Unit.KILOMETERS)
             if dist <= 0.05:
-                supabase.table("drones").update({"status": "available"}).eq("id", drone_id).execute()
+                supabase.table("drones").update({"lat": home_lat, "lng": home_lng, "status": "available"}).eq("id", drone_id).execute()
                 break
         except Exception:
             logger.exception("Error in simulate_drone_return (drone=%s)", drone_id)

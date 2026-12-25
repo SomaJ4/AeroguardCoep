@@ -66,6 +66,30 @@ class IncidentOut(BaseModel):
 
 
 # Drone
+class DroneCreate(BaseModel):
+    name: str
+    lat: float = 18.5074
+    lng: float = 73.9286
+    home_lat: float | None = None
+    home_lng: float | None = None
+    battery_pct: int = Field(default=100, ge=0, le=100)
+    status: Literal["available", "en_route", "on_scene", "charging"] = "available"
+    speed_kmh: float = Field(default=60.0, gt=0.0)
+    stream_url: str | None = None
+
+
+class DroneUpdate(BaseModel):
+    name: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    home_lat: float | None = None
+    home_lng: float | None = None
+    battery_pct: int | None = Field(default=None, ge=0, le=100)
+    status: Literal["available", "en_route", "on_scene", "charging"] | None = None
+    speed_kmh: float | None = Field(default=None, gt=0.0)
+    stream_url: str | None = None
+
+
 class DroneOut(BaseModel):
     id: str
     name: str
