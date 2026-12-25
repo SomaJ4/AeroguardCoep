@@ -43,7 +43,8 @@ export default function TacticalMap() {
       setIncidents(i)
       if (!selectedIncident && i.find(x => x.status !== 'resolved')) setSelectedIncident(i.find(x => x.status !== 'resolved')!.id)
       setDispatchLogs(logs)
-      scheduleNext(5000)
+      const anyEnRoute = d.some(x => x.status === 'en_route')
+      scheduleNext(anyEnRoute ? 2000 : 5000)
     }).catch(() => {
       failCount.current += 1
       // Back off: 5s → 10s → 20s → 40s → cap at 60s

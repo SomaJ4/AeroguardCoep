@@ -28,17 +28,98 @@ const makeDroneIcon = (status: string) => {
   })
 }
 
+function computeBearing(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const toDeg = (rad: number) => (rad * 180) / Math.PI
+  const dLng = toRad(lng2 - lng1)
+  const y = Math.sin(dLng) * Math.cos(toRad(lat2))
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng)
+  return (toDeg(Math.atan2(y, x)) + 360) % 360
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
 function DroneMarker({ drone, onSelect }: { drone: Drone; onSelect?: (id: string) => void }) {
   const markerRef = useRef<L.Marker | null>(null)
+  const currentPosRef = useRef<[number, number]>([drone.lat, drone.lng])
+  const rafRef = useRef<number | null>(null)
+  const headingRef = useRef<number>(0)
 
   useEffect(() => {
-    markerRef.current?.setLatLng([drone.lat, drone.lng])
-  }, [drone.lat, drone.lng])
+    const marker = markerRef.current
+    if (!marker) return
+
+    const [startLat, startLng] = currentPosRef.current
+    const targetLat = drone.lat
+    const targetLng = drone.lng
+    const dLat = targetLat - startLat
+    const dLng = targetLng - startLng
+
+    // Skip animation if position hasn't meaningfully changed
+    if (Math.abs(dLat) < 1e-6 && Math.abs(dLng) < 1e-6) {
+      return
+    }
+
+    // Update heading rotation toward direction of travel
+    headingRef.current = computeBearing(startLat, startLng, targetLat, targetLng)
+    const imgEl = marker.getElement()?.querySelector('img') as HTMLImageElement | null
+    if (imgEl) {
+      imgEl.style.transition = 'transform 0.4s ease-out'
+      imgEl.style.transform = `rotate(${headingRef.current}deg)`
+    }
+
+    // Drive visual animation duration strictly from real distance / drone.speed_kmh
+    // so faster drones visibly move faster than slower drones
+    const distKm = haversineKm(startLat, startLng, targetLat, targetLng)
+    const speedKmh = Math.max(drone.speed_kmh || 60, 1)
+    const travelMs = (distKm / speedKmh) * 3600 * 1000
+    const duration = Math.min(Math.max(travelMs, 250), 8000)
+
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+    }
+
+    const animStart = performance.now()
+    const step = (ts: number) => {
+      const t = Math.min((ts - animStart) / duration, 1)
+      const lat = startLat + dLat * t
+      const lng = startLng + dLng * t
+      currentPosRef.current = [lat, lng]
+      marker.setLatLng([lat, lng])
+
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(step)
+      } else {
+        rafRef.current = null
+      }
+    }
+
+    rafRef.current = requestAnimationFrame(step)
+
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+    }
+  }, [drone.lat, drone.lng, drone.speed_kmh])
 
   return (
     <Marker
       ref={markerRef}
-      position={[drone.lat, drone.lng]}
+      position={[currentPosRef.current[0], currentPosRef.current[1]]}
       icon={makeDroneIcon(drone.status)}
       eventHandlers={{ click: () => onSelect?.(drone.id) }}
     >
@@ -182,37 +263,33 @@ export default function TacticalLeafletMap({
         <DroneMarker key={drone.id} drone={drone} onSelect={onSelectDrone} />
       ))}
 
-      {/* Dispatch route polylines — only shown for EN_ROUTE drones */}
-      {showRoutes && dispatchLogs.map(log => {
-        const drone = drones.find(d => d.id === log.drone_id)
+      {/* Dispatch route polylines — only the latest active log per EN_ROUTE drone */}
+      {showRoutes && drones
+        .filter(drone => drone.status === 'en_route')
+        .map(drone => {
+          const latestLog = dispatchLogs
+            .filter(l => l.drone_id === drone.id && !l.arrived_at && l.route_geojson?.coordinates?.length)
+            .sort((a, b) => new Date(b.dispatched_at).getTime() - new Date(a.dispatched_at).getTime())[0]
 
-        // Only show trace when drone is en_route
-        if (!drone || drone.status !== 'en_route') return null
+          if (!latestLog?.route_geojson?.coordinates?.length) return null
 
-        let positions: [number, number][] | null = null
-
-        if (log.route_geojson?.coordinates?.length) {
           // GeoJSON coords are [lng, lat] — Leaflet needs [lat, lng]
-          positions = log.route_geojson.coordinates.map(([lng, lat]) => [lat, lng])
-        }
+          const positions: [number, number][] = latestLog.route_geojson.coordinates.map(([lng, lat]) => [lat, lng])
+          if (positions.length < 2) return null
 
-        // No fallback straight line — only show actual computed routes
-        // that respect no-fly zones
-        if (!positions || positions.length < 2) return null
-
-        return (
-          <Polyline
-            key={log.id}
-            positions={positions}
-            pathOptions={{
-              color: '#ffb68c',
-              weight: 2.5,
-              dashArray: '8 5',
-              opacity: 1,
-            }}
-          />
-        )
-      })}
+          return (
+            <Polyline
+              key={latestLog.id}
+              positions={positions}
+              pathOptions={{
+                color: '#ffb68c',
+                weight: 2.5,
+                dashArray: '8 5',
+                opacity: 1,
+              }}
+            />
+          )
+        })}
     </MapContainer>
   )
 }
