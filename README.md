@@ -7,7 +7,7 @@
 
 ## Concept & Architecture
 
-Urban surveillance systems are typically reactive—operators watch feeds manually or review footage after an incident. AeroGuard automates the entire loop:
+Urban surveillance systems are typically reactive—operators watch feeds manually or review footage after an incident. AeroGuard automates the entire loop with realtime response :
 
 1. **Multi-Feed Video Ingestion & AI Vision (`vision_service`):**
    CCTV clips or streams are uploaded via the dashboard, stored in Supabase Storage, and sent to an external Computer Vision service (`POST /analyze`) that detects anomalies (`fire`, `accident`, `intrusion`, `theft`, `crowd_gathering`, `patrol`, `animal`) along with `risk_score`, `confidence`, and crowd density signals.
