@@ -46,3 +46,7 @@ Thumbs.db
 *_tmp.json
 *.tmp
 test_videos/
+
+# Accidental root npm install artifacts (keep aeroguard/dashboard/package*.json tracked)
+/package.json
+/package-lock.json
